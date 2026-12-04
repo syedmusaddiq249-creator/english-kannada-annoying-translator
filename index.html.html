@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dumbathon English ↔ Kannada Translator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&family=Comic+Neue:wght@700&display=swap" rel="stylesheet">
+  <style>
+    /* Clean, minimal initial aesthetic */
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      overflow-x: hidden;
+      transition: background-color 0.4s ease;
+    }
+
+    /* Annoying chaos styling triggered only after the user clicks Translate */
+    body.chaos-active {
+      font-family: 'Comic Neue', 'Comic Sans MS', cursive, sans-serif;
+      background: repeating-linear-gradient(
+        45deg,
+        #fef08a,
+        #fef08a 24px,
+        #fbcfe8 24px,
+        #fbcfe8 48px
+      );
+    }
+
+    @keyframes subtleShake {
+      0%, 100% { transform: translate(0, 0) rotate(0deg); }
+      25% { transform: translate(-4px, 3px) rotate(-1deg); }
+      50% { transform: translate(4px, -3px) rotate(1deg); }
+      75% { transform: translate(-3px, -4px) rotate(-0.5deg); }
+    }
+
+    .shake-box {
+      animation: subtleShake 0.3s infinite;
+    }
+
+    /* Teleporting button state during the 60-second corner-hopping phase */
+    .corner-hopping {
+      position: fixed !important;
+      z-index: 9999 !important;
+      transition: none !important;
+      background: linear-gradient(135deg, #ef4444, #eab308, #ec4899) !important;
+      color: #000000 !important;
+      font-weight: 900 !important;
+      border: 3px dashed #000000 !important;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35), 4px 4px 0px #000000 !important;
+      transform: scale(1.12);
+    }
+
+    /* Discreet judge demo skip button in bottom-left */
+    #demoSkipBtn {
+      position: fixed;
+      bottom: 6px;
+      left: 8px;
+      font-size: 10px;
+      line-height: 1.2;
+      color: rgba(15, 23, 42, 0.45);
+      background: rgba(255, 255, 255, 0.65);
+      border: 1px solid rgba(15, 23, 42, 0.15);
+      padding: 3px 6px;
+      border-radius: 4px;
+      cursor: pointer;
+      z-index: 10000;
+    }
+    #demoSkipBtn:hover {
+      color: #0f172a;
+      background: #ffffff;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-4">
+
+  <!-- INITIAL MINIMAL INTERFACE: ONLY a text input area & Translate button -->
+  <main id="mainWrapper" class="w-full max-w-lg flex flex-col items-center gap-4">
+    
+    <!-- Minimal Text Input Area -->
+    <div class="w-full">
+      <textarea
+        id="sourceInput"
+        rows="4"
+        placeholder="Type a word or sentence in English or Kannada (in English alphabets, e.g., namaskara)..."
+        class="w-full p-4 text-base sm:text-lg text-slate-900 placeholder-slate-400 bg-white border border-slate-300 rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent resize-none transition-all"
+      ></textarea>
+    </div>
+
+    <!-- Translate Button Anchor (preserves original position for when button returns) -->
+    <div id="buttonAnchor" class="w-full flex justify-center items-center min-h-[48px]">
+      <button
+        id="translateBtn"
+        type="button"
+        class="px-7 py-2.5 bg-slate-900 hover:bg-slate-800 active:scale-95 text-white font-medium text-base rounded-xl shadow-sm transition-all cursor-pointer select-none"
+      >
+        Translate
+      </button>
+    </div>
+
+    <!-- Phase 2 & 3 Status Box (Completely hidden on load) -->
+    <div id="statusBanner" class="hidden w-full p-4 bg-white border-2 border-black rounded-xl shadow-[5px_5px_0px_#000] text-center">
+      <div class="flex items-center justify-between gap-2 mb-1">
+        <span id="statusTitle" class="text-base sm:text-lg font-extrabold text-red-600 uppercase tracking-wide text-left">
+          Button Escaped!
+        </span>
+        <button
+          id="muteToggleBtn"
+          type="button"
+          class="px-2.5 py-1 text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-400 rounded-lg cursor-pointer"
+          title="Toggle annoying sound effects"
+        >
+          🔊 Sound: ON
+        </button>
+      </div>
+      <p id="statusSubtitle" class="text-sm font-semibold text-slate-700 text-left">
+        The Translate button is touring the corners of your screen for 30 seconds...
+      </p>
+      <div id="timerChip" class="mt-3 inline-block px-3 py-1 bg-black text-amber-300 font-mono text-sm font-bold rounded-lg">
+        30s remaining
+      </div>
+    </div>
+
+    <!-- Phase 3 Output Card (Completely hidden until Phase 3 begins) -->
+    <div id="outputCard" class="hidden w-full p-5 bg-white border-2 border-black rounded-xl shadow-[6px_6px_0px_#000] flex flex-col gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+        <span id="langDirectionBadge" class="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-slate-900 text-white">
+          Detecting...
+        </span>
+        <span id="tokenProgressText" class="text-xs font-mono font-bold text-rose-600">
+          0 / 0 revealed
+        </span>
+      </div>
+
+      <!-- Painfully slow word-by-word or character-by-character output -->
+      <div id="translatedOutput" class="min-h-[68px] text-2xl sm:text-3xl font-extrabold text-slate-900 break-words leading-relaxed tracking-wide">
+      </div>
+
+      <!-- Transliteration / Kannada script note shown once complete -->
+      <div id="secondaryNote" class="hidden text-sm font-medium text-slate-600 bg-slate-100 p-3 rounded-lg border border-slate-200">
+      </div>
+
+      <!-- 10-Second Wait Progress Bar Between Each Word/Letter -->
+      <div id="slowProgressSection" class="flex flex-col gap-1.5 mt-1">
+        <div class="flex justify-between text-xs font-bold text-slate-700">
+          <span id="slowWaitMessage">Delivering next piece at snail speed...</span>
+          <span id="slowSecondsLeft" class="font-mono text-rose-600">10.0s</span>
+        </div>
+        <div class="w-full h-3 bg-slate-200 rounded-full overflow-hidden border border-slate-400">
+          <div id="slowProgressBar" class="h-full bg-rose-600 w-0 transition-all duration-100"></div>
+        </div>
+      </div>
+
+      <!-- Reset Button (Appears once entire translation finishes) -->
+      <button
+        id="resetBtn"
+        type="button"
+        class="hidden mt-2 self-end px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm rounded-lg cursor-pointer"
+      >
+        Translate Another
+      </button>
+    </div>
+
+  </main>
+
+  <!-- PHASE 1 MODAL: "Are you sure?" x 10 Escalating Confirmation -->
+  <div id="sureOverlay" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4 overflow-hidden">
+    <div id="sureDialog" class="bg-white border-4 border-black rounded-2xl p-6 sm:p-8 max-w-[95vw] max-h-[92vh] flex flex-col items-center justify-center text-center shadow-[10px_10px_0px_#000] overflow-auto">
+      <span id="sureStepBadge" class="text-xs font-mono uppercase tracking-widest px-3 py-1 rounded-full bg-amber-100 text-amber-900 font-bold mb-3">
+        Confirmation 1 of 10
+      </span>
+
+      <div class="my-4 flex items-center justify-center min-h-[84px] w-full">
+        <p id="surePromptText" class="font-black text-slate-900 leading-none select-none transition-all duration-150">
+          Are you sure?
+        </p>
+      </div>
+
+      <p id="sureSubNote" class="text-xs sm:text-sm text-slate-500 mb-6">
+        Please confirm you actually want to translate this.
+      </p>
+
+      <div id="sureActionRow" class="flex flex-wrap items-center justify-center gap-4">
+        <button
+          id="sureYesBtn"
+          type="button"
+          class="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl border-2 border-black shadow-[3px_3px_0px_#000] active:translate-y-0.5 cursor-pointer text-base"
+        >
+          Yes
+        </button>
+        <button
+          id="sureNoBtn"
+          type="button"
+          class="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl border-2 border-black shadow-[3px_3px_0px_#000] cursor-pointer text-base"
+        >
+          No
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Discreet Hackathon Judge Skip Button (Visible only during 30s Phase 2) -->
+  <button id="demoSkipBtn" type="button" class="hidden" title="Fast-forward the 30-second corner hopping for demo">
+    Skip 30s wait (Demo)
+  </button>
+
+  <script>
+    /**
+     * DUMBATHON ENGLISH <-> KANNADA/KANGLISH TRANSLATOR
+     * Built strictly to the first prompt's specifications:
+     * 1. Starts ONLY with a minimal text input area and a Translate button.
+     * 2. Clicking Translate displays "Are you sure?" 10 consecutive times, getting bigger each time.
+     * 3. Translate button disappears from its spot and appears at random screen corners for 1 second each
+     *    for 30 seconds, then stops right where it began.
+     * 4. Translates English -> Kannada or Kanglish (Kannada in English alphabets) -> English via Gemini API.
+     * 5. Reveals translated words 1 by 1 every 10 seconds (for sentences) OR alphabets/characters
+     *    1 by 1 every 10 seconds (for a singular word).
+     */
+
+    // ==========================================
+    // 1. DOM REFERENCES & STATE
+    // ==========================================
+    const sourceInput = document.getElementById('sourceInput');
+    const translateBtn = document.getElementById('translateBtn');
+    const statusBanner = document.getElementById('statusBanner');
+    const statusTitle = document.getElementById('statusTitle');
+    const statusSubtitle = document.getElementById('statusSubtitle');
+    const timerChip = document.getElementById('timerChip');
+    const muteToggleBtn = document.getElementById('muteToggleBtn');
+
+    const outputCard = document.getElementById('outputCard');
+    const langDirectionBadge = document.getElementById('langDirectionBadge');
+    const tokenProgressText = document.getElementById('tokenProgressText');
+    const translatedOutput = document.getElementById('translatedOutput');
+    const secondaryNote = document.getElementById('secondaryNote');
+    const slowProgressSection = document.getElementById('slowProgressSection');
+    const slowWaitMessage = document.getElementById('slowWaitMessage');
+    const slowSecondsLeft = document.getElementById('slowSecondsLeft');
+    const slowProgressBar = document.getElementById('slowProgressBar');
+    const resetBtn = document.getElementById('resetBtn');
+
+    const sureOverlay = document.getElementById('sureOverlay');
+    const sureDialog = document.getElementById('sureDialog');
+    const sureStepBadge = document.getElementById('sureStepBadge');
+    const surePromptText = document.getElementById('surePromptText');
+    const sureSubNote = document.getElementById('sureSubNote');
+    const sureActionRow = document.getElementById('sureActionRow');
+    const sureYesBtn = document.getElementById('sureYesBtn');
+    const sureNoBtn = document.getElementById('sureNoBtn');
+
+    const demoSkipBtn = document.getElementById('demoSkipBtn');
+
+    const TOTAL_SURE_COUNT = 10;
+    const TELEPORT_SECONDS = 30; // 30-second corner-hopping phase
+    const REVEAL_INTERVAL_MS = 10000; // 10 seconds per word/alphabet
+
+    let phase = 'IDLE'; // IDLE | PHASE1_SURE | PHASE2_TELEPORT | PHASE3_REVEAL | DONE
+    let sureStep = 0;
+    let isMuted = false;
+    let translationPromise = null;
+
+    let teleportMoveTimer = null;
+    let teleportClockTimer = null;
+    let secondsRemaining = TELEPORT_SECONDS;
+
+    let revealStepTimer = null;
+    let revealBarTimer = null;
+
+    const sureTaunts = [
+      "Just checking before we begin.",
+      "Really? You want to translate that?",
+      "Think carefully. There is no rush.",
+      "Are you 100% certain about your spelling?",
+      "We could just leave it untranslated...",
+      "Still clicking Yes? Bold choice.",
+      "Your mouse finger must be getting tired.",
+      "Almost there... maybe.",
+      "One more after this. Probably.",
+      "FINAL WARNING: Are you truly sure?!"
+    ];
+
+    const slowTaunts = [
+      "Carrying the next piece on foot...",
+      "Consulting an ancient dictionary...",
+      "Polishing every single character...",
+      "Buffering at 1995 dial-up speeds...",
+      "Taking a quick tea break between pieces..."
+    ];
+
+    // ==========================================
+    // 2. WEB AUDIO API SOUND EFFECTS
+    // ==========================================
+    let audioCtx = null;
+
+    function playSound(kind, step = 1) {
+      if (isMuted) return;
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+
+        if (kind === 'sure') {
+          // Rising annoying beep for each "Are you sure?"
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(240 + step * 55, now);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.15);
+        } else if (kind === 'pop') {
+          // Pop sound every time button jumps to a random corner
+          osc.type = 'triangle';
+          const freq = 350 + Math.random() * 500;
+          osc.frequency.setValueAtTime(freq, now);
+          osc.frequency.exponentialRampToValueAtTime(freq * 1.4, now + 0.08);
+          gain.gain.setValueAtTime(0.07, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.1);
+        } else if (kind === 'reveal') {
+          // Ding/tick every 10 seconds when a word or character appears
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(784, now); // G5
+          osc.frequency.setValueAtTime(1046.5, now + 0.1); // C6
+          gain.gain.setValueAtTime(0.11, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.3);
+        } else if (kind === 'error') {
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(160, now);
+          gain.gain.setValueAtTime(0.1, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.23);
+        }
+      } catch (e) {
+        // Ignore if browser blocks audio
+      }
+    }
+
+    muteToggleBtn.addEventListener('click', () => {
+      isMuted = !isMuted;
+      muteToggleBtn.textContent = isMuted ? '🔇 Sound: OFF' : '🔊 Sound: ON';
+    });
+
+    // ==========================================
+    // 3. GEMINI TRANSLATION API (ENGLISH <-> KANGLISH)
+    // ==========================================
+    function offlineFallbackTranslate(rawText) {
+      const clean = rawText.trim();
+      const lower = clean.toLowerCase();
+      const dictionary = {
+        "hello": { detectedLanguage: "English", targetLanguage: "Kannada", translatedText: "ನಮಸ್ಕಾರ", secondaryInfo: "Namaskara" },
+        "hi": { detectedLanguage: "English", targetLanguage: "Kannada", translatedText: "ನಮಸ್ಕಾರ", secondaryInfo: "Namaskara" },
+        "thank you": { detectedLanguage: "English", targetLanguage: "Kannada", translatedText: "ಧನ್ಯವಾದಗಳು", secondaryInfo: "Dhanyavadagalu" },
+        "how are you": { detectedLanguage: "English", targetLanguage: "Kannada", translatedText: "ನೀವು ಹೇಗಿದ್ದೀರಿ", secondaryInfo: "Neevu hegiddiri" },
+        "namaskara": { detectedLanguage: "Kannada (Kanglish)", targetLanguage: "English", translatedText: "Hello", secondaryInfo: "ನಮಸ್ಕಾರ" },
+        "dhanyavadagalu": { detectedLanguage: "Kannada (Kanglish)", targetLanguage: "English", translatedText: "Thank you", secondaryInfo: "ಧನ್ಯವಾದಗಳು" },
+        "hegiddira": { detectedLanguage: "Kannada (Kanglish)", targetLanguage: "English", translatedText: "How are you", secondaryInfo: "ಹೇಗಿದ್ದೀರಾ" }
+      };
+
+      if (dictionary[lower]) {
+        return dictionary[lower];
+      }
+
+      return {
+        detectedLanguage: "English / Kanglish",
+        targetLanguage: "Kannada / English",
+        translatedText: `ಅನುವಾದ (${clean})`,
+        secondaryInfo: `Offline fallback for "${clean}"`
+      };
+    }
+
+    async function fetchGeminiTranslation(inputText) {
+      const apiKey = ""; // Runtime key provided automatically
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+      const systemInstruction = `You are an expert English and Kannada translator.
+The user will provide text that is EITHER:
+1) English (a single word or a full sentence)
+2) Kannada typed using English alphabets (transliterated Kannada / Kanglish, e.g., "namaskara", "hegiddira", "nimma hesaru enu", "oota aytha").
+
+Your task:
+- Detect whether the input is English or transliterated Kannada (Kanglish).
+- If the input is English: translate it accurately into Kannada script (e.g., "ನಮಸ್ಕಾರ" or "ನೀವು ಹೇಗಿದ್ದೀರಿ?") as translatedText, and provide its English transliteration (Kanglish) in secondaryInfo.
+- If the input is transliterated Kannada (Kanglish): translate it accurately into natural English (e.g., "Hello" or "How are you?") as translatedText, and provide the Kannada script version in secondaryInfo.
+- Keep translatedText strictly as the clean translated word or sentence with no extra commentary so it can be revealed word-by-word or character-by-character.`;
+
+      const payload = {
+        contents: [
+          {
+            role: "user",
+            parts: [{ text: `Translate this: "${inputText}"` }]
+          }
+        ],
+        systemInstruction: {
+          parts: [{ text: systemInstruction }]
+        },
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "OBJECT",
+            properties: {
+              detectedLanguage: {
+                type: "STRING",
+                description: "Either 'English' or 'Kannada (Kanglish)'"
+              },
+              targetLanguage: {
+                type: "STRING",
+                description: "Either 'Kannada' or 'English'"
+              },
+              translatedText: {
+                type: "STRING",
+                description: "Clean translated word or sentence only."
+              },
+              secondaryInfo: {
+                type: "STRING",
+                description: "Transliteration in English letters (if target is Kannada) or Kannada script (if target is English)."
+              }
+            },
+            required: ["detectedLanguage", "targetLanguage", "translatedText", "secondaryInfo"]
+          }
+        }
+      };
+
+      const retryDelays = [1000, 2000, 4000, 8000];
+      for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+        try {
+          const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+
+          const data = await response.json();
+          const textPart = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!textPart) {
+            throw new Error("Empty model response");
+          }
+
+          return JSON.parse(textPart);
+        } catch (err) {
+          if (attempt === retryDelays.length) {
+            return offlineFallbackTranslate(inputText);
+          }
+          await new Promise(resolve => setTimeout(resolve, retryDelays[attempt]));
+        }
+      }
+    }
+
+    // ==========================================
+    // 4. PHASE 1: "ARE YOU SURE?" x 10 ESCALATION
+    // ==========================================
+    translateBtn.addEventListener('click', () => {
+      if (phase !== 'IDLE') return;
+
+      const text = sourceInput.value.trim();
+      if (!text) {
+        playSound('error');
+        sourceInput.classList.add('border-rose-500', 'ring-2', 'ring-rose-400', 'shake-box');
+        setTimeout(() => {
+          sourceInput.classList.remove('border-rose-500', 'ring-2', 'ring-rose-400', 'shake-box');
+        }, 600);
+        return;
+      }
+
+      // Lock input once translation starts
+      sourceInput.disabled = true;
+      sourceInput.classList.add('bg-slate-100', 'text-slate-600');
+
+      // Kick off Gemini API request in background
+      translationPromise = fetchGeminiTranslation(text);
+
+      // Start 10x "Are you sure?" confirmations
+      phase = 'PHASE1_SURE';
+      sureStep = 1;
+      renderSurePrompt();
+    });
+
+    function renderSurePrompt() {
+      sureOverlay.classList.remove('hidden');
+      playSound('sure', sureStep);
+
+      sureStepBadge.textContent = `Confirmation ${sureStep} of ${TOTAL_SURE_COUNT}`;
+      sureSubNote.textContent = sureTaunts[sureStep - 1] || "Are you sure?";
+
+      // Scale font size progressively from 18px up to massive screen-filling text
+      const startPx = 18;
+      const addedPx = Math.pow(sureStep, 1.9) * 1.45;
+      const computedPx = Math.min(startPx + addedPx, window.innerWidth * 0.16);
+      surePromptText.style.fontSize = `${Math.round(computedPx)}px`;
+
+      surePromptText.textContent = `Are you sure${'?'.repeat(Math.min(sureStep, 5))}`;
+
+      if (sureStep >= 5) {
+        surePromptText.style.color = sureStep % 2 === 0 ? '#dc2626' : '#7e22ce';
+        sureDialog.classList.add('shake-box');
+      } else {
+        surePromptText.style.color = '#0f172a';
+        sureDialog.classList.remove('shake-box');
+      }
+
+      // Swap button positions occasionally on later steps to be extra annoying
+      if (sureStep >= 6 && sureStep % 2 === 0) {
+        sureActionRow.style.flexDirection = 'row-reverse';
+      } else {
+        sureActionRow.style.flexDirection = 'row';
+      }
+    }
+
+    sureYesBtn.addEventListener('click', () => {
+      if (phase !== 'PHASE1_SURE') return;
+
+      if (sureStep < TOTAL_SURE_COUNT) {
+        sureStep++;
+        renderSurePrompt();
+      } else {
+        // All 10 confirmations completed -> Launch Phase 2
+        sureDialog.classList.remove('shake-box');
+        sureOverlay.classList.add('hidden');
+        startCornerHoppingPhase();
+      }
+    });
+
+    sureNoBtn.addEventListener('click', () => {
+      playSound('error');
+      resetAll();
+    });
+
+    // ==========================================
+    // 5. PHASE 2: RANDOM CORNERS FOR 60 SECONDS
+    // ==========================================
+    function teleportButtonToRandomCorner() {
+      const rect = translateBtn.getBoundingClientRect();
+      const btnW = rect.width || 120;
+      const btnH = rect.height || 44;
+      const pad = 16;
+
+      const maxLeft = Math.max(pad, window.innerWidth - btnW - pad);
+      const maxTop = Math.max(pad, window.innerHeight - btnH - pad);
+
+      // 0 = Top-Left, 1 = Top-Right, 2 = Bottom-Left, 3 = Bottom-Right
+      const corner = Math.floor(Math.random() * 4);
+      const offsetX = Math.floor(Math.random() * 35);
+      const offsetY = Math.floor(Math.random() * 35);
+
+      let left = pad;
+      let top = pad;
+
+      if (corner === 0) {
+        left = pad + offsetX;
+        top = pad + offsetY;
+      } else if (corner === 1) {
+        left = Math.max(pad, maxLeft - offsetX);
+        top = pad + offsetY;
+      } else if (corner === 2) {
+        left = pad + offsetX;
+        top = Math.max(pad, maxTop - offsetY);
+      } else {
+        left = Math.max(pad, maxLeft - offsetX);
+        top = Math.max(pad, maxTop - offsetY);
+      }
+
+      translateBtn.style.left = `${left}px`;
+      translateBtn.style.top = `${top}px`;
+      translateBtn.textContent = ["Translate", "Catch me!", "Over here!", "Almost!", "Nope!", "Wait..."][Math.floor(Math.random() * 6)];
+      playSound('pop');
+    }
+
+    function startCornerHoppingPhase() {
+      phase = 'PHASE2_TELEPORT';
+      secondsRemaining = TELEPORT_SECONDS;
+
+      document.body.classList.add('chaos-active');
+      statusBanner.classList.remove('hidden');
+      demoSkipBtn.classList.remove('hidden');
+
+      statusTitle.textContent = "🚨 Translate Button Escaped! 🚨";
+      statusSubtitle.textContent = "Appearing at random corners every 1 second for 30 seconds...";
+      timerChip.textContent = `${secondsRemaining}s remaining`;
+
+      // Detach button and teleport to a random corner immediately, then every 1 second
+      translateBtn.classList.add('corner-hopping');
+      teleportButtonToRandomCorner();
+
+      teleportMoveTimer = setInterval(() => {
+        teleportButtonToRandomCorner();
+      }, 1000);
+
+      teleportClockTimer = setInterval(() => {
+        secondsRemaining--;
+        timerChip.textContent = `${secondsRemaining}s remaining`;
+
+        if (secondsRemaining <= 0) {
+          endCornerHoppingAndReveal();
+        }
+      }, 1000);
+    }
+
+    demoSkipBtn.addEventListener('click', () => {
+      if (phase === 'PHASE2_TELEPORT') {
+        endCornerHoppingAndReveal();
+      }
+    });
+
+    async function endCornerHoppingAndReveal() {
+      if (phase !== 'PHASE2_TELEPORT') return;
+
+      clearInterval(teleportMoveTimer);
+      clearInterval(teleportClockTimer);
+      demoSkipBtn.classList.add('hidden');
+
+      // Stop right back where it began!
+      translateBtn.classList.remove('corner-hopping');
+      translateBtn.style.left = '';
+      translateBtn.style.top = '';
+      translateBtn.textContent = 'Translate';
+      translateBtn.disabled = true;
+      translateBtn.classList.add('opacity-50', 'cursor-not-allowed');
+
+      phase = 'PHASE3_REVEAL';
+      statusTitle.textContent = "🐢 Translating at Maximum Annoyance 🐢";
+      statusSubtitle.textContent = "Button returned home. Now revealing 1 piece every 10 seconds...";
+      timerChip.textContent = "Fetching translation...";
+
+      const result = await translationPromise;
+      beginSlowTenSecondReveal(result);
+    }
+
+    // ==========================================
+    // 6. PHASE 3: 10-SECOND PER WORD / ALPHABET REVEAL
+    // ==========================================
+    function tokenizeTranslation(translatedText) {
+      const trimmed = translatedText.trim();
+      const words = trimmed.split(/\s+/).filter(Boolean);
+
+      if (words.length > 1) {
+        // Multi-word sentence: words appear one by one every 10 seconds
+        return {
+          isSingleWord: false,
+          items: words,
+          joiner: ' '
+        };
+      } else {
+        // Singular word: alphabets/characters appear one by one every 10 seconds
+        let characters = [];
+        if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+          const segmenter = new Intl.Segmenter('kn', { granularity: 'grapheme' });
+          characters = Array.from(segmenter.segment(trimmed), s => s.segment);
+        } else {
+          characters = Array.from(trimmed);
+        }
+        return {
+          isSingleWord: true,
+          items: characters,
+          joiner: ''
+        };
+      }
+    }
+
+    function beginSlowTenSecondReveal(data) {
+      outputCard.classList.remove('hidden');
+      langDirectionBadge.textContent = `${data.detectedLanguage} → ${data.targetLanguage}`;
+
+      const { isSingleWord, items, joiner } = tokenizeTranslation(data.translatedText);
+      const total = items.length;
+      let revealedCount = 0;
+
+      const unitName = isSingleWord ? 'alphabet' : 'word';
+      translatedOutput.textContent = '';
+      secondaryNote.textContent = `Transliteration / Script: ${data.secondaryInfo}`;
+      secondaryNote.classList.add('hidden');
+      slowProgressSection.classList.remove('hidden');
+
+      statusSubtitle.textContent = isSingleWord
+        ? `Single word detected (${total} ${unitName}s). Appearing 1 ${unitName} every 10 seconds!`
+        : `Sentence detected (${total} ${unitName}s). Appearing 1 ${unitName} every 10 seconds!`;
+
+      function startProgressCountdown() {
+        clearInterval(revealBarTimer);
+        let msLeft = REVEAL_INTERVAL_MS;
+        slowWaitMessage.textContent = slowTaunts[Math.floor(Math.random() * slowTaunts.length)];
+
+        revealBarTimer = setInterval(() => {
+          msLeft = Math.max(0, msLeft - 100);
+          slowSecondsLeft.textContent = `Next ${unitName} in ${(msLeft / 1000).toFixed(1)}s`;
+          const percent = ((REVEAL_INTERVAL_MS - msLeft) / REVEAL_INTERVAL_MS) * 100;
+          slowProgressBar.style.width = `${percent}%`;
+        }, 100);
+      }
+
+      function revealNextItem() {
+        if (revealedCount >= total) return;
+
+        revealedCount++;
+        translatedOutput.textContent = items.slice(0, revealedCount).join(joiner);
+        playSound('reveal');
+
+        tokenProgressText.textContent = `${revealedCount} / ${total} ${unitName}s revealed`;
+        timerChip.textContent = `Revealed ${revealedCount} of ${total}`;
+
+        if (revealedCount >= total) {
+          clearInterval(revealStepTimer);
+          clearInterval(revealBarTimer);
+          phase = 'DONE';
+          slowProgressSection.classList.add('hidden');
+          secondaryNote.classList.remove('hidden');
+          resetBtn.classList.remove('hidden');
+          statusTitle.textContent = "🎉 Translation Complete! 🎉";
+          statusSubtitle.textContent = "Thank you for enduring the Dumbathon Translator.";
+          timerChip.textContent = "Done!";
+        } else {
+          startProgressCountdown();
+        }
+      }
+
+      // Wait 10 seconds for the first word/alphabet, then 10 seconds for each subsequent one
+      tokenProgressText.textContent = `0 / ${total} ${unitName}s revealed`;
+      timerChip.textContent = `Waiting 10s for first ${unitName}...`;
+      startProgressCountdown();
+
+      revealStepTimer = setInterval(() => {
+        revealNextItem();
+      }, REVEAL_INTERVAL_MS);
+    }
+
+    // ==========================================
+    // 7. RESET BACK TO INITIAL MINIMAL INTERFACE
+    // ==========================================
+    function resetAll() {
+      clearInterval(teleportMoveTimer);
+      clearInterval(teleportClockTimer);
+      clearInterval(revealStepTimer);
+      clearInterval(revealBarTimer);
+
+      phase = 'IDLE';
+      sureStep = 0;
+      translationPromise = null;
+
+      document.body.classList.remove('chaos-active');
+      sureOverlay.classList.add('hidden');
+      sureDialog.classList.remove('shake-box');
+      statusBanner.classList.add('hidden');
+      outputCard.classList.add('hidden');
+      demoSkipBtn.classList.add('hidden');
+      resetBtn.classList.add('hidden');
+
+      translateBtn.classList.remove('corner-hopping', 'opacity-50', 'cursor-not-allowed');
+      translateBtn.style.left = '';
+      translateBtn.style.top = '';
+      translateBtn.textContent = 'Translate';
+      translateBtn.disabled = false;
+
+      sourceInput.disabled = false;
+      sourceInput.classList.remove('bg-slate-100', 'text-slate-600');
+      sourceInput.value = '';
+    }
+
+    resetBtn.addEventListener('click', resetAll);
+  </script>
+</body>
+</html>
